@@ -440,11 +440,14 @@ func (wa *WhatsAppClient) resyncContacts(forceAvatarSync, automatic bool) {
 		if ctx.Err() != nil {
 			return
 		}
-		ghost, err := wa.Main.Bridge.GetGhostByID(ctx, waid.MakeUserID(jid))
+		// ConnectChats: only update contacts that already have a ghost. The contact store holds the whole address book
+		// and every push name seen, and making a ghost for each registered 100-200k Matrix users a day for 474 logins.
+		// A contact gets its ghost when it first shows up in a chat, named from this same store.
+		ghost, err := wa.Main.Bridge.GetExistingGhostByID(ctx, waid.MakeUserID(jid))
 		if err != nil {
 			log.Err(err).Stringer("jid", jid).Msg("Failed to get ghost")
-			// Refetch contact info from the store to reduce the risk of races.
-			// This should always hit the cache.
+		} else if ghost == nil {
+			continue
 		} else if contact, err := contactStore.GetContact(ctx, jid); err != nil {
 			log.Err(err).Stringer("jid", jid).Msg("Failed to get contact info")
 		} else {
@@ -472,12 +475,15 @@ func (wa *WhatsAppClient) syncAltGhostWithInfo(ctx context.Context, jid types.JI
 	} else if altJID.IsEmpty() {
 		return
 	}
-	ghost, err := wa.Main.Bridge.GetGhostByID(ctx, waid.MakeUserID(altJID))
+	// ConnectChats: update the other id's ghost only if it exists; do not make a twin for every contact.
+	ghost, err := wa.Main.Bridge.GetExistingGhostByID(ctx, waid.MakeUserID(altJID))
 	if err != nil {
 		log.Err(err).
 			Stringer("alternate_jid", altJID).
 			Stringer("jid", jid).
 			Msg("Failed to get ghost for alternate JID")
+		return
+	} else if ghost == nil {
 		return
 	}
 	ghost.UpdateInfo(ctx, makeInfoFromGhost(mainGhost))

@@ -799,9 +799,17 @@ func (wa *WhatsAppClient) syncGhost(jid types.JID, reason string, pictureID *str
 		Stringer("jid", jid).
 		Logger()
 	ctx := log.WithContext(wa.Main.Bridge.BackgroundCtx)
-	ghost, err := wa.Main.Bridge.GetGhostByID(ctx, waid.MakeUserID(jid))
+	// ConnectChats: a name, picture or contact change of someone with no ghost yet makes none; they get one when they
+	// show up in a chat. The user's own ghost is still made at login.
+	getGhost := wa.Main.Bridge.GetExistingGhostByID
+	if reason == "login" || reason == "push name setting" {
+		getGhost = wa.Main.Bridge.GetGhostByID
+	}
+	ghost, err := getGhost(ctx, waid.MakeUserID(jid))
 	if err != nil {
 		log.Err(err).Msg("Failed to get ghost")
+		return
+	} else if ghost == nil {
 		return
 	}
 	if pictureID != nil && *pictureID != "" && ghost.AvatarID == networkid.AvatarID(*pictureID) {
