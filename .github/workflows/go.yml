@@ -7,7 +7,8 @@ env:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -23,15 +24,19 @@ jobs:
           go-version: ${{ matrix.go-version }}
           cache: true
 
-      - name: Install libolm
-        run: sudo apt-get install libolm-dev libolm3
-
-      - name: Install dependencies
+      - name: Install libolm, modules and lint tools
         run: |
+          # Neither the tool builds nor module downloads need libolm.
+          # Wait for both background tasks before running any hooks.
+          sudo apt-get install -y libolm-dev libolm3 &
+          olm_pid=$!
+          go mod download &
+          modules_pid=$!
           go install golang.org/x/tools/cmd/goimports@latest
           go install honnef.co/go/tools/cmd/staticcheck@latest
           go install github.com/beeper/pre-commit-go/bridgelint@latest
-          export PATH="$HOME/go/bin:$PATH"
+          wait "$olm_pid"
+          wait "$modules_pid"
 
       - name: Run pre-commit
         uses: pre-commit/action@v3.0.1
